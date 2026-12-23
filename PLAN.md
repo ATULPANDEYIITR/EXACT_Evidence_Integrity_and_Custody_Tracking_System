@@ -14,7 +14,8 @@
 - [x] Provide list and history views with actionable error messages.
 - [x] Add automated tests for expected behavior, tampering, concurrent registrations, CLI workflows, and legacy ledger compatibility.
 - [x] Add strict JSON parsing, schema-versioned validation, and consistent lock-protected read snapshots.
-- [x] Apply restrictive ledger/evidence permissions where supported by the operating system.
+- [x] Apply restrictive permissions to directories and files created by EXACT without modifying existing operator-provided directories.
+- [x] Reject verification when the ledger file does not exist.
 - [x] Add CI for Python 3.11 through 3.15 with superseded-run cancellation, manual dispatch, timeouts, and CLI version verification.
 - [x] Document installation, operations, configuration, architecture, security boundaries, and troubleshooting.
 - [ ] Run a fresh clone, installation, test suite, and CLI smoke test in an environment with GitHub network access.
