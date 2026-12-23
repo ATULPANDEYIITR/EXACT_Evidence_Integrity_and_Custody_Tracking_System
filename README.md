@@ -8,7 +8,7 @@ EXACT is a local-first command-line application for registering digital evidence
 
 - Register a digital file with a case identifier, evidence identifier, operator, description, collection time, byte count, and SHA-256 digest.
 - Copy the source file into a managed evidence directory so later changes to the original source do not alter the registered copy.
-- Record custody events: `TRANSFER`, `ACCESS`, `ANALYZE`, `SEAL`, `RELEASE`, `RETURN`, and `DISPOSE`.
+- Record custody events: `TRANSFER`, `ACCESS`, `ANALYZE`, `SEAL`, `RELEASE`, `RETURN`, and `DISPOSE`. `DISPOSE` records a disposal event only; EXACT never deletes registered evidence files or ledger entries.
 - Append every event to a JSON Lines ledger linked by SHA-256 hashes.
 - Verify sequence numbers, previous-event links, event hashes, evidence file hashes, and file sizes.
 - Display an evidence register and the full event history for one evidence identifier.
