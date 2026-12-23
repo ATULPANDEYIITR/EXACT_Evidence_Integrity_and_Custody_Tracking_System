@@ -66,6 +66,7 @@ class LedgerTests(unittest.TestCase):
             case_id="CASE-001",
             actor="Officer A",
             custody_action="TRANSFER",
+            from_actor="Officer A",
             to_actor="Officer B",
             location="Evidence room",
         )
@@ -101,11 +102,29 @@ class LedgerTests(unittest.TestCase):
                 self.ledger, "E1", case_id="C2", actor="A", custody_action="ACCESS"
             )
 
-    def test_transfer_requires_receiving_custodian(self) -> None:
+    def test_transfer_requires_both_custodians(self) -> None:
         self._add_one()
-        with self.assertRaisesRegex(LedgerError, "requires --to"):
+        with self.assertRaisesRegex(LedgerError, "both --from and --to"):
             record_custody_event(
                 self.ledger, "E1", case_id="C1", actor="A", custody_action="TRANSFER"
+            )
+        with self.assertRaisesRegex(LedgerError, "both --from and --to"):
+            record_custody_event(
+                self.ledger,
+                "E1",
+                case_id="C1",
+                actor="A",
+                custody_action="TRANSFER",
+                from_actor="Outgoing",
+            )
+        with self.assertRaisesRegex(LedgerError, "both --from and --to"):
+            record_custody_event(
+                self.ledger,
+                "E1",
+                case_id="C1",
+                actor="A",
+                custody_action="TRANSFER",
+                to_actor="Incoming",
             )
 
     def test_evidence_store_must_be_within_ledger_directory(self) -> None:
@@ -191,6 +210,27 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(IntegrityError, "Invalid custody action"):
             verify_ledger(self.ledger)
 
+
+    def test_duplicate_json_object_keys_are_rejected(self) -> None:
+        self._add_one()
+        raw = self.ledger.read_text(encoding="utf-8")
+        raw = raw.replace('"actor":"Officer A"', '"actor":"Officer A","actor":"Spoofed"', 1)
+        self.ledger.write_text(raw, encoding="utf-8")
+        with self.assertRaisesRegex(IntegrityError, "duplicate JSON key"):
+            read_events(self.ledger)
+
+    def test_ledger_and_evidence_permissions_are_restrictive_on_posix(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("POSIX permission bits are not available on Windows.")
+        import stat
+
+        self.assertEqual(stat.S_IMODE(self.ledger.stat().st_mode), 0o600)
+        self._add_one()
+        evidence_dir = self.root / ".exact" / "evidence" / "E1"
+        stored_file = evidence_dir / self.source.name
+        self.assertEqual(stat.S_IMODE(evidence_dir.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(stored_file.stat().st_mode), 0o600)
+
     def test_strict_json_rejects_non_finite_numbers(self) -> None:
         with self.assertRaises(ValueError):
             canonical_json({"invalid": float("nan")})
@@ -252,6 +292,8 @@ class LedgerTests(unittest.TestCase):
             "Operator",
             "--action",
             "TRANSFER",
+            "--from",
+            "Operator",
             "--to",
             "Receiver",
         )
