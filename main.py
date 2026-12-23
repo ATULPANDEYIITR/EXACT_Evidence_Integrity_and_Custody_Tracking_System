@@ -390,20 +390,29 @@ def _stored_file_path(ledger_path: Path, relative_path: str) -> Path:
     return resolved
 
 
+def _verify_registered_evidence(
+    ledger_path: Path,
+    evidence_id: str,
+    registration: dict[str, Any],
+) -> None:
+    """Confirm that the managed evidence copy still matches its registration."""
+    details = registration["details"]
+    evidence_path = _stored_file_path(ledger_path, details["storage_path"])
+    if not evidence_path.is_file():
+        raise IntegrityError(f"Stored evidence file is missing: {evidence_id} ({evidence_path}).")
+    actual_hash, actual_size = _hash_file(evidence_path)
+    if actual_hash != details["sha256"]:
+        raise IntegrityError(f"Evidence hash mismatch: {evidence_id}.")
+    if actual_size != details["size_bytes"]:
+        raise IntegrityError(f"Evidence size mismatch: {evidence_id}.")
+
+
 def verify_ledger(ledger_path: Path) -> dict[str, int]:
     """Verify the event chain and every registered evidence file."""
     events = read_events(ledger_path)
     registered = _validate_event_chain(events)
     for evidence_id, registration in registered.items():
-        details = registration["details"]
-        evidence_path = _stored_file_path(ledger_path, str(details["storage_path"]))
-        if not evidence_path.is_file():
-            raise IntegrityError(f"Stored evidence file is missing: {evidence_id} ({evidence_path}).")
-        actual_hash, actual_size = _hash_file(evidence_path)
-        if actual_hash != details["sha256"]:
-            raise IntegrityError(f"Evidence hash mismatch: {evidence_id}.")
-        if actual_size != details["size_bytes"]:
-            raise IntegrityError(f"Evidence size mismatch: {evidence_id}.")
+        _verify_registered_evidence(ledger_path, evidence_id, registration)
     return {"events": len(events), "evidence_items": len(registered)}
 
 
@@ -430,6 +439,7 @@ def _append_event(
                 )
             if registered[evidence_id]["case_id"] != case_id:
                 raise LedgerError("The supplied case identifier does not match the registered evidence.")
+            _verify_registered_evidence(ledger_path, evidence_id, registered[evidence_id])
         previous_hash = events[-1]["event_hash"] if events else GENESIS_HASH
         event: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
