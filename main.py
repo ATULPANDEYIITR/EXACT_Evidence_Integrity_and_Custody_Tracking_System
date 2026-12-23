@@ -171,7 +171,7 @@ def _read_events_unlocked(ledger_path: Path) -> list[dict[str, Any]]:
             try:
                 event = json.loads(raw_line, object_pairs_hook=_unique_json_object)
             except (json.JSONDecodeError, ValueError) as exc:
-                message = exc.msg if isinstance(exc, json.JSONDecodeError) else "non-standard JSON value"
+                message = exc.msg if isinstance(exc, json.JSONDecodeError) else str(exc)
                 raise IntegrityError(f"Invalid JSON at ledger line {line_number}: {message}.") from exc
             if not isinstance(event, dict):
                 raise IntegrityError(f"Ledger line {line_number} is not a JSON object.")
