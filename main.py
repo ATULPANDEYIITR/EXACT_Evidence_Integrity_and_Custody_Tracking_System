@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 __version__ = "1.0.0"
+SCHEMA_VERSION = 2
 
 GENESIS_HASH = "0" * 64
 CHUNK_SIZE = 1024 * 1024
@@ -102,6 +103,21 @@ def _validate_timestamp(value: str, label: str, error_type: type[LedgerError]) -
         raise error_type(f"{label} must be a valid ISO 8601 timestamp.") from exc
     if parsed.tzinfo is None:
         raise error_type(f"{label} must include a timezone, such as Z or +05:30.")
+
+
+def _validate_event_text(
+    value: Any,
+    label: str,
+    *,
+    max_length: int,
+    allow_empty: bool,
+    legacy_schema: bool,
+) -> str:
+    if legacy_schema:
+        if not isinstance(value, str) or (not allow_empty and not value.strip()):
+            raise IntegrityError(f"Invalid {label} in a legacy ledger event.")
+        return value.strip()
+    return validate_text(value, label, max_length=max_length, allow_empty=allow_empty)
 
 
 def _ledger_base(ledger_path: Path) -> Path:
@@ -202,8 +218,13 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
         missing = required - event.keys()
         if missing:
             raise IntegrityError(f"Ledger line {line} is missing fields: {', '.join(sorted(missing))}.")
-        if type(event["schema_version"]) is not int or event["schema_version"] != 1:
+        if (
+            type(event["schema_version"]) is not int
+            or event["schema_version"] not in {1, SCHEMA_VERSION}
+        ):
             raise IntegrityError(f"Unsupported schema version at ledger line {line}.")
+        schema_version = event["schema_version"]
+        legacy_schema = schema_version == 1
         if type(event["sequence"]) is not int or event["sequence"] != expected_sequence:
             raise IntegrityError(f"Invalid sequence at ledger line {line}: expected {expected_sequence}.")
         if not isinstance(event["prev_hash"], str) or not re.fullmatch(r"[0-9a-f]{64}", event["prev_hash"]):
@@ -214,7 +235,9 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
         try:
             validate_identifier(event["case_id"], "case identifier")
             validate_identifier(event["evidence_id"], "evidence identifier")
-            validate_text(event["actor"], "actor", max_length=200)
+            _validate_event_text(
+                event["actor"], "actor", max_length=200, allow_empty=False, legacy_schema=legacy_schema
+            )
             event_id = str(uuid.UUID(event["event_id"]))
             _validate_timestamp(event["timestamp"], f"Timestamp at ledger line {line}", IntegrityError)
         except (LedgerError, ValueError, TypeError, AttributeError) as exc:
@@ -256,9 +279,18 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
             digest = details["sha256"]
             size_bytes = details["size_bytes"]
             try:
-                validate_text(file_name, "evidence file name", max_length=255)
-                validate_text(storage_path, "evidence storage path", max_length=1024)
-                validate_text(details["description"], "evidence description", max_length=4000, allow_empty=True)
+                _validate_event_text(
+                    file_name, "evidence file name", max_length=255,
+                    allow_empty=False, legacy_schema=legacy_schema
+                )
+                _validate_event_text(
+                    storage_path, "evidence storage path", max_length=1024,
+                    allow_empty=False, legacy_schema=legacy_schema
+                )
+                _validate_event_text(
+                    details["description"], "evidence description", max_length=4000,
+                    allow_empty=True, legacy_schema=legacy_schema
+                )
                 _validate_timestamp(
                     details["collected_at"],
                     f"Collection timestamp at ledger line {line}",
@@ -273,7 +305,7 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
                 "\\" in storage_path
                 or PurePosixPath(storage_path).is_absolute()
                 or ".." in storage_parts
-                or len(storage_parts) < 3
+                or len(storage_parts) < 2
                 or storage_parts[-2] != evidence_id
                 or storage_parts[-1] != file_name
             ):
@@ -294,16 +326,21 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
             if not isinstance(custody_action, str) or custody_action not in CUSTODY_ACTIONS:
                 raise IntegrityError(f"Invalid custody action at ledger line {line}.")
             try:
-                validate_text(details.get("note"), "custody note", max_length=4000, allow_empty=True)
-                validate_text(details.get("from_actor"), "previous custodian", max_length=200, allow_empty=True)
-                recipient = validate_text(details.get("to_actor"), "receiving custodian", max_length=200, allow_empty=True)
-                validate_text(details.get("location"), "custody location", max_length=500, allow_empty=True)
-                validate_text(details.get("purpose"), "custody purpose", max_length=1000, allow_empty=True)
+                validate_event_text = lambda value, label, limit: _validate_event_text(
+                    value, label, max_length=limit, allow_empty=True, legacy_schema=legacy_schema
+                )
+                validate_event_text(details.get("note"), "custody note", 4000)
+                previous_custodian = validate_event_text(details.get("from_actor"), "previous custodian", 200)
+                recipient = validate_event_text(details.get("to_actor"), "receiving custodian", 200)
+                validate_event_text(details.get("location"), "custody location", 500)
+                validate_event_text(details.get("purpose"), "custody purpose", 1000)
             except LedgerError as exc:
                 raise IntegrityError(f"Invalid custody metadata at ledger line {line}: {exc}") from exc
-            if custody_action == "TRANSFER" and (not recipient or not details["from_actor"].strip()):
+            if custody_action == "TRANSFER" and not recipient:
+                raise IntegrityError(f"Transfer at ledger line {line} has no receiving custodian.")
+            if custody_action == "TRANSFER" and schema_version >= 2 and not previous_custodian:
                 raise IntegrityError(
-                    f"Transfer at ledger line {line} must name both the outgoing and receiving custodians."
+                    f"Transfer at ledger line {line} must name the outgoing custodian."
                 )
         else:
             raise IntegrityError(f"Unknown event action at ledger line {line}: {action!r}.")
@@ -383,7 +420,7 @@ def _append_event(
                 raise LedgerError("The supplied case identifier does not match the registered evidence.")
         previous_hash = events[-1]["event_hash"] if events else GENESIS_HASH
         event: dict[str, Any] = {
-            "schema_version": 1,
+            "schema_version": SCHEMA_VERSION,
             "sequence": len(events) + 1,
             "event_id": str(uuid.uuid4()),
             "timestamp": utc_now(),
