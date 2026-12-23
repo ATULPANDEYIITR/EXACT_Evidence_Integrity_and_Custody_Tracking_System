@@ -93,7 +93,7 @@ Verify the complete ledger and all stored evidence files:
 exact verify
 ```
 
-Before appending a custody event, EXACT also re-hashes the referenced managed evidence copy and refuses the append if the file is missing or has changed. A successful full verification prints `VERIFIED` and the event and evidence counts. A verification failure exits with status `2` and identifies the affected ledger line or evidence item. Do not continue adding records to a ledger that fails verification; preserve it for examination and restore from an independently protected copy under your organization's procedure.
+Before appending a custody event, EXACT also re-hashes the referenced managed evidence copy and refuses the append if the file is missing or has changed. A successful full verification prints `VERIFIED` and the event and evidence counts. A verification failure exits with status `2` and identifies the affected ledger line or evidence item. Running `verify` against a missing ledger is an error; initialize it first with `exact init`. Do not continue adding records to a ledger that fails verification; preserve it for examination and restore from an independently protected copy under your organization's procedure.
 
 ## Commands
 
@@ -134,7 +134,7 @@ Ledger reads and writes share a lock file so readers receive a consistent snapsh
 ## Security and handling guidance
 
 - Keep the evidence store and ledger on access-controlled storage. Restrict write access and protect independent backups.
-- On POSIX systems, EXACT creates the ledger parent directory, evidence store directories, and evidence item directories with owner-only access (`0700`), and ledger/evidence files with owner-only read/write permissions (`0600`). Apply and verify appropriate NTFS ACLs on Windows; POSIX mode bits are not a substitute for Windows access-control review.
+- On POSIX systems, EXACT creates new ledger/evidence directories with owner-only access (`0700`) and ledger/evidence files with owner-only read/write permissions (`0600`). Existing parent directories and custom evidence-store directories are not chmodded by EXACT. Verify their access permissions yourself before storing sensitive material. Apply and verify appropriate NTFS ACLs on Windows; POSIX mode bits are not a substitute for Windows access-control review. Apply and verify appropriate NTFS ACLs on Windows; POSIX mode bits are not a substitute for Windows access-control review.
 - Do not store credentials, unnecessary personal data, or unrelated case material in event notes.
 - Treat the source file, managed copy, ledger, system clock, operator identity, and storage system as separate trust boundaries.
 - The application does not encrypt evidence at rest, authenticate operators, sign events, provide trusted timestamps, or prevent an administrator from rewriting the entire ledger and recomputing hashes.
