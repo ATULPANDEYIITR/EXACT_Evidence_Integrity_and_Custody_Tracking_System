@@ -120,6 +120,32 @@ def _validate_event_text(
     return validate_text(value, label, max_length=max_length, allow_empty=allow_empty)
 
 
+
+def _ensure_private_directory(path: Path, mode: int = 0o700) -> None:
+    """Create missing directories with restrictive permissions without changing existing parents."""
+    path = path.expanduser()
+    missing: list[Path] = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    if current.exists() and not current.is_dir():
+        raise LedgerError(f"Storage path is not a directory: {current}")
+    for directory in reversed(missing):
+        try:
+            directory.mkdir(mode=mode)
+        except FileExistsError:
+            if not directory.is_dir():
+                raise LedgerError(f"Storage path is not a directory: {directory}")
+        else:
+            if os.name == "posix":
+                os.chmod(directory, mode)
+    if path.exists() and not path.is_dir():
+        raise LedgerError(f"Storage path is not a directory: {path}")
+
 def _ledger_base(ledger_path: Path) -> Path:
     return ledger_path.expanduser().resolve().parent
 
@@ -160,9 +186,8 @@ def _ledger_lock(ledger_path: Path) -> Iterator[None]:
 
 def initialize_ledger(ledger_path: Path) -> bool:
     """Create an empty ledger. Return True when newly created."""
-    ledger_path = ledger_path.expanduser()
-    ledger_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(ledger_path.parent, 0o700)
+    ledger_path = ledger_path.expanduser().resolve()
+    _ensure_private_directory(ledger_path.parent)
     with _ledger_lock(ledger_path):
         if ledger_path.exists():
             if not ledger_path.is_file():
@@ -199,7 +224,7 @@ def _read_events_unlocked(ledger_path: Path) -> list[dict[str, Any]]:
 
 def read_events(ledger_path: Path) -> list[dict[str, Any]]:
     """Read a consistent ledger snapshot while excluding concurrent appends."""
-    ledger_path = ledger_path.expanduser()
+    ledger_path = ledger_path.expanduser().resolve()
     if not ledger_path.parent.exists():
         return []
     with _ledger_lock(ledger_path):
@@ -411,6 +436,9 @@ def _verify_registered_evidence(
 
 def verify_ledger(ledger_path: Path) -> dict[str, int]:
     """Verify the event chain and every registered evidence file."""
+    ledger_path = ledger_path.expanduser().resolve()
+    if not ledger_path.is_file():
+        raise LedgerError(f"Ledger does not exist: {ledger_path}. Run 'exact init' first.")
     events = read_events(ledger_path)
     registered = _validate_event_chain(events)
     for evidence_id, registration in registered.items():
@@ -427,8 +455,8 @@ def _append_event(
     evidence_id: str,
     details: dict[str, Any],
 ) -> dict[str, Any]:
-    ledger_path = ledger_path.expanduser()
-    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    ledger_path = ledger_path.expanduser().resolve()
+    _ensure_private_directory(ledger_path.parent)
     with _ledger_lock(ledger_path):
         events = _read_events_unlocked(ledger_path)
         registered = _validate_event_chain(events)
@@ -477,10 +505,9 @@ def register_evidence(
     evidence_store: Path | None = None,
 ) -> dict[str, Any]:
     """Copy a source file into managed storage and register its SHA-256 hash."""
-    ledger_path = ledger_path.expanduser()
+    ledger_path = ledger_path.expanduser().resolve()
     source_path = source_path.expanduser()
-    ledger_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(ledger_path.parent, 0o700)
+    _ensure_private_directory(ledger_path.parent)
     validate_identifier(case_id, "case identifier")
     actor = validate_text(actor, "actor", max_length=200)
     description = validate_text(description, "evidence description", max_length=4000, allow_empty=True)
@@ -501,8 +528,7 @@ def register_evidence(
         raise LedgerError("Evidence file name must not contain path separators.")
     if collected_at is not None:
         _validate_timestamp(collected_at, "Collection time", LedgerError)
-    store.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(store, 0o700)
+    _ensure_private_directory(store)
     destination_dir = store / evidence_id
     try:
         # Exclusive directory creation reserves this identifier across processes.
