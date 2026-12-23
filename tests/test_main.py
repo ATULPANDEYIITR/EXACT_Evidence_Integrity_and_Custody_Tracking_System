@@ -211,6 +211,52 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(event["details"]["storage_path"], f"ROOT-EV/{self.source.name}")
         self.assertEqual(verify_ledger(self.ledger), {"events": 1, "evidence_items": 1})
 
+
+    def test_original_filename_with_edge_spaces_is_preserved(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("Windows does not preserve trailing spaces in file names.")
+        spaced_source = self.root / "  evidence file.txt  "
+        spaced_source.write_bytes(b"preserve the exact source name")
+        event = register_evidence(
+            self.ledger,
+            spaced_source,
+            case_id="C-SPACES",
+            actor="Officer",
+            evidence_id="SPACED",
+        )
+        self.assertEqual(event["details"]["file_name"], spaced_source.name)
+        stored = self.root / ".exact" / "evidence" / "SPACED" / spaced_source.name
+        self.assertTrue(stored.is_file())
+        self.assertEqual(verify_ledger(self.ledger), {"events": 1, "evidence_items": 1})
+
+    def test_unsupported_filename_characters_are_rejected_before_copy(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("Windows does not allow the POSIX filename forms under test.")
+        newline_source = self.root / "invalid\nname.txt"
+        newline_source.write_bytes(b"invalid name")
+        with self.assertRaisesRegex(LedgerError, "control characters"):
+            register_evidence(
+                self.ledger,
+                newline_source,
+                case_id="C-INVALID",
+                actor="Officer",
+                evidence_id="NEWLINE",
+            )
+
+        backslash_source = self.root / "invalid\\name.txt"
+        backslash_source.write_bytes(b"invalid separator")
+        with self.assertRaisesRegex(LedgerError, "path separators"):
+            register_evidence(
+                self.ledger,
+                backslash_source,
+                case_id="C-INVALID",
+                actor="Officer",
+                evidence_id="BACKSLASH",
+            )
+
+        self.assertEqual(verify_ledger(self.ledger), {"events": 0, "evidence_items": 0})
+        self.assertFalse((self.root / ".exact" / "evidence").exists())
+
     def test_empty_evidence_file_is_supported(self) -> None:
         empty_file = self.root / "empty.bin"
         empty_file.write_bytes(b"")
