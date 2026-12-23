@@ -161,11 +161,13 @@ def _ledger_lock(ledger_path: Path) -> Iterator[None]:
 def initialize_ledger(ledger_path: Path) -> bool:
     """Create an empty ledger. Return True when newly created."""
     ledger_path = ledger_path.expanduser()
-    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    ledger_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(ledger_path.parent, 0o700)
     with _ledger_lock(ledger_path):
         if ledger_path.exists():
             if not ledger_path.is_file():
                 raise LedgerError(f"Ledger path is not a regular file: {ledger_path}")
+            os.chmod(ledger_path, 0o600)
             return False
         with ledger_path.open("x", encoding="utf-8", newline="\n") as handle:
             os.chmod(ledger_path, 0o600)
@@ -477,6 +479,8 @@ def register_evidence(
     """Copy a source file into managed storage and register its SHA-256 hash."""
     ledger_path = ledger_path.expanduser()
     source_path = source_path.expanduser()
+    ledger_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(ledger_path.parent, 0o700)
     validate_identifier(case_id, "case identifier")
     actor = validate_text(actor, "actor", max_length=200)
     description = validate_text(description, "evidence description", max_length=4000, allow_empty=True)
@@ -498,6 +502,7 @@ def register_evidence(
     if collected_at is not None:
         _validate_timestamp(collected_at, "Collection time", LedgerError)
     store.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(store, 0o700)
     destination_dir = store / evidence_id
     try:
         # Exclusive directory creation reserves this identifier across processes.
