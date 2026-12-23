@@ -42,7 +42,14 @@ def utc_now() -> str:
 
 
 def canonical_json(value: dict[str, Any]) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    """Serialize event data deterministically using strict JSON numbers."""
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
 
 
 def _event_hash(event: dict[str, Any]) -> str:
@@ -51,12 +58,41 @@ def _event_hash(event: dict[str, Any]) -> str:
 
 
 def validate_identifier(value: str, label: str) -> str:
-    if not _ID_PATTERN.fullmatch(value or ""):
+    if not isinstance(value, str) or not _ID_PATTERN.fullmatch(value):
         raise LedgerError(
             f"Invalid {label}. Use 1-64 letters, digits, dots, underscores or hyphens; "
             "the first character must be a letter or digit."
         )
     return value
+
+
+def validate_text(
+    value: str,
+    label: str,
+    *,
+    max_length: int = 2000,
+    allow_empty: bool = False,
+) -> str:
+    if not isinstance(value, str):
+        raise LedgerError(f"{label} must be text.")
+    if not allow_empty and not value.strip():
+        raise LedgerError(f"{label} is required.")
+    if len(value) > max_length:
+        raise LedgerError(f"{label} must be {max_length} characters or fewer.")
+    if any(ord(char) < 32 and char not in "\t" for char in value) or "\x7f" in value:
+        raise LedgerError(f"{label} contains unsupported control characters.")
+    return value.strip()
+
+
+def _validate_timestamp(value: str, label: str, error_type: type[LedgerError]) -> None:
+    if not isinstance(value, str) or not value:
+        raise error_type(f"{label} must be an ISO 8601 timestamp with a timezone.")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise error_type(f"{label} must be a valid ISO 8601 timestamp.") from exc
+    if parsed.tzinfo is None:
+        raise error_type(f"{label} must include a timezone, such as Z or +05:30.")
 
 
 def _ledger_base(ledger_path: Path) -> Path:
@@ -107,8 +143,7 @@ def initialize_ledger(ledger_path: Path) -> bool:
         return True
 
 
-def read_events(ledger_path: Path) -> list[dict[str, Any]]:
-    ledger_path = ledger_path.expanduser()
+def _read_events_unlocked(ledger_path: Path) -> list[dict[str, Any]]:
     if not ledger_path.exists():
         return []
     if not ledger_path.is_file():
@@ -120,17 +155,29 @@ def read_events(ledger_path: Path) -> list[dict[str, Any]]:
                 raise IntegrityError(f"Blank line in ledger at line {line_number}.")
             try:
                 event = json.loads(raw_line)
-            except json.JSONDecodeError as exc:
-                raise IntegrityError(f"Invalid JSON at ledger line {line_number}: {exc.msg}.") from exc
+            except (json.JSONDecodeError, ValueError) as exc:
+                message = exc.msg if isinstance(exc, json.JSONDecodeError) else "non-standard JSON value"
+                raise IntegrityError(f"Invalid JSON at ledger line {line_number}: {message}.") from exc
             if not isinstance(event, dict):
                 raise IntegrityError(f"Ledger line {line_number} is not a JSON object.")
             events.append(event)
     return events
 
 
+def read_events(ledger_path: Path) -> list[dict[str, Any]]:
+    """Read a consistent ledger snapshot while excluding concurrent appends."""
+    ledger_path = ledger_path.expanduser()
+    if not ledger_path.parent.exists():
+        return []
+    with _ledger_lock(ledger_path):
+        return _read_events_unlocked(ledger_path)
+
+
 def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     previous_hash = GENESIS_HASH
     registered: dict[str, dict[str, Any]] = {}
+    seen_event_ids: set[str] = set()
+
     for expected_sequence, event in enumerate(events, start=1):
         line = expected_sequence
         required = {
@@ -140,42 +187,86 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
         missing = required - event.keys()
         if missing:
             raise IntegrityError(f"Ledger line {line} is missing fields: {', '.join(sorted(missing))}.")
-        if event["schema_version"] != 1:
+        if type(event["schema_version"]) is not int or event["schema_version"] != 1:
             raise IntegrityError(f"Unsupported schema version at ledger line {line}.")
-        if event["sequence"] != expected_sequence:
+        if type(event["sequence"]) is not int or event["sequence"] != expected_sequence:
             raise IntegrityError(f"Invalid sequence at ledger line {line}: expected {expected_sequence}.")
+        if not isinstance(event["prev_hash"], str) or not re.fullmatch(r"[0-9a-f]{64}", event["prev_hash"]):
+            raise IntegrityError(f"Invalid previous-event hash at ledger line {line}.")
         if event["prev_hash"] != previous_hash:
             raise IntegrityError(f"Hash-chain link mismatch at ledger line {line}.")
-        if (
-            not isinstance(event["details"], dict)
-            or not isinstance(event["actor"], str)
-            or not event["actor"].strip()
-            or not isinstance(event["evidence_id"], str)
-            or not isinstance(event["case_id"], str)
-            or not isinstance(event["action"], str)
-            or not isinstance(event["event_id"], str)
-        ):
-            raise IntegrityError(f"Invalid event identity, actor, or details at ledger line {line}.")
+
         try:
-            parsed_time = datetime.fromisoformat(str(event["timestamp"]))
-        except ValueError as exc:
-            raise IntegrityError(f"Invalid timestamp at ledger line {line}.") from exc
-        if parsed_time.tzinfo is None:
-            raise IntegrityError(f"Timestamp lacks a timezone at ledger line {line}.")
-        computed_hash = _event_hash(event)
+            validate_identifier(event["case_id"], "case identifier")
+            validate_identifier(event["evidence_id"], "evidence identifier")
+            validate_text(event["actor"], "actor", max_length=200)
+            event_id = str(uuid.UUID(event["event_id"]))
+            _validate_timestamp(event["timestamp"], f"Timestamp at ledger line {line}", IntegrityError)
+        except (LedgerError, ValueError, TypeError, AttributeError) as exc:
+            raise IntegrityError(f"Invalid event metadata at ledger line {line}: {exc}") from exc
+
+        if event_id in seen_event_ids:
+            raise IntegrityError(f"Duplicate event identifier at ledger line {line}.")
+        seen_event_ids.add(event_id)
+
+        if not isinstance(event["details"], dict):
+            raise IntegrityError(f"Event details must be an object at ledger line {line}.")
+        if not isinstance(event["action"], str):
+            raise IntegrityError(f"Invalid event action at ledger line {line}.")
+        if not isinstance(event["event_hash"], str) or not re.fullmatch(r"[0-9a-f]{64}", event["event_hash"]):
+            raise IntegrityError(f"Invalid event hash at ledger line {line}.")
+        try:
+            computed_hash = _event_hash(event)
+        except (TypeError, ValueError) as exc:
+            raise IntegrityError(f"Event contains a non-JSON value at ledger line {line}.") from exc
         if event["event_hash"] != computed_hash:
             raise IntegrityError(f"Event hash mismatch at ledger line {line}.")
+
         action = event["action"]
         evidence_id = event["evidence_id"]
         case_id = event["case_id"]
+        details = event["details"]
+
         if action == "EVIDENCE_REGISTERED":
             if evidence_id in registered:
                 raise IntegrityError(f"Duplicate evidence identifier '{evidence_id}' at ledger line {line}.")
-            for key in ("file_name", "storage_path", "sha256", "size_bytes"):
-                if key not in event["details"]:
-                    raise IntegrityError(f"Evidence registration at ledger line {line} lacks '{key}'.")
-            if not re.fullmatch(r"[0-9a-f]{64}", str(event["details"]["sha256"])):
+            required_details = {"file_name", "storage_path", "sha256", "size_bytes", "description", "collected_at"}
+            missing_details = required_details - details.keys()
+            if missing_details:
+                raise IntegrityError(
+                    f"Evidence registration at ledger line {line} lacks: {', '.join(sorted(missing_details))}."
+                )
+            file_name = details["file_name"]
+            storage_path = details["storage_path"]
+            digest = details["sha256"]
+            size_bytes = details["size_bytes"]
+            try:
+                validate_text(file_name, "evidence file name", max_length=255)
+                validate_text(storage_path, "evidence storage path", max_length=1024)
+                validate_text(details["description"], "evidence description", max_length=4000, allow_empty=True)
+                _validate_timestamp(
+                    details["collected_at"],
+                    f"Collection timestamp at ledger line {line}",
+                    IntegrityError,
+                )
+            except (LedgerError, TypeError) as exc:
+                raise IntegrityError(f"Invalid evidence metadata at ledger line {line}: {exc}") from exc
+            if "/" in file_name or "\\" in file_name or file_name in {".", ".."}:
+                raise IntegrityError(f"Invalid evidence file name at ledger line {line}.")
+            storage_parts = PurePosixPath(storage_path).parts
+            if (
+                "\\" in storage_path
+                or PurePosixPath(storage_path).is_absolute()
+                or ".." in storage_parts
+                or len(storage_parts) < 3
+                or storage_parts[-2] != evidence_id
+                or storage_parts[-1] != file_name
+            ):
+                raise IntegrityError(f"Unsafe or inconsistent evidence storage path at ledger line {line}.")
+            if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
                 raise IntegrityError(f"Invalid SHA-256 value at ledger line {line}.")
+            if type(size_bytes) is not int or size_bytes < 0:
+                raise IntegrityError(f"Invalid evidence size at ledger line {line}.")
             registered[evidence_id] = event
         elif action == "CUSTODY_RECORDED":
             if evidence_id not in registered:
@@ -184,8 +275,19 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
                 )
             if registered[evidence_id]["case_id"] != case_id:
                 raise IntegrityError(f"Case identifier mismatch at ledger line {line}.")
-            if event["details"].get("custody_action") not in CUSTODY_ACTIONS:
+            custody_action = details.get("custody_action")
+            if custody_action not in CUSTODY_ACTIONS:
                 raise IntegrityError(f"Invalid custody action at ledger line {line}.")
+            try:
+                validate_text(details.get("note"), "custody note", max_length=4000, allow_empty=True)
+                validate_text(details.get("from_actor"), "previous custodian", max_length=200, allow_empty=True)
+                recipient = validate_text(details.get("to_actor"), "receiving custodian", max_length=200, allow_empty=True)
+                validate_text(details.get("location"), "custody location", max_length=500, allow_empty=True)
+                validate_text(details.get("purpose"), "custody purpose", max_length=1000, allow_empty=True)
+            except LedgerError as exc:
+                raise IntegrityError(f"Invalid custody metadata at ledger line {line}: {exc}") from exc
+            if custody_action == "TRANSFER" and not recipient:
+                raise IntegrityError(f"Transfer at ledger line {line} has no receiving custodian.")
         else:
             raise IntegrityError(f"Unknown event action at ledger line {line}: {action!r}.")
         previous_hash = computed_hash
@@ -206,6 +308,8 @@ def _hash_file(path: Path) -> tuple[str, int]:
 
 
 def _stored_file_path(ledger_path: Path, relative_path: str) -> Path:
+    if not isinstance(relative_path, str) or not relative_path:
+        raise IntegrityError("Evidence storage path must be a non-empty relative path.")
     relative = PurePosixPath(relative_path)
     if "\\" in relative_path or relative.is_absolute() or ".." in relative.parts:
         raise IntegrityError(f"Unsafe evidence storage path in ledger: {relative_path!r}.")
@@ -249,7 +353,7 @@ def _append_event(
     ledger_path = ledger_path.expanduser()
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
     with _ledger_lock(ledger_path):
-        events = read_events(ledger_path)
+        events = _read_events_unlocked(ledger_path)
         registered = _validate_event_chain(events)
         if action == "EVIDENCE_REGISTERED" and evidence_id in registered:
             raise LedgerError(f"Evidence identifier already exists: {evidence_id}.")
@@ -296,8 +400,8 @@ def register_evidence(
     ledger_path = ledger_path.expanduser()
     source_path = source_path.expanduser()
     validate_identifier(case_id, "case identifier")
-    if not actor or not actor.strip():
-        raise LedgerError("Actor is required.")
+    actor = validate_text(actor, "actor", max_length=200)
+    description = validate_text(description, "evidence description", max_length=4000, allow_empty=True)
     if not source_path.is_file():
         raise LedgerError(f"Evidence source is not a readable file: {source_path}")
     evidence_id = validate_identifier(evidence_id or str(uuid.uuid4()), "evidence identifier")
@@ -313,12 +417,7 @@ def register_evidence(
     if not file_name or file_name in {".", ".."}:
         raise LedgerError("Evidence source must have a valid file name.")
     if collected_at is not None:
-        try:
-            parsed_collection_time = datetime.fromisoformat(collected_at)
-        except ValueError as exc:
-            raise LedgerError("Collection time must be a valid ISO 8601 timestamp.") from exc
-        if parsed_collection_time.tzinfo is None:
-            raise LedgerError("Collection time must include a timezone, such as Z or +05:30.")
+        _validate_timestamp(collected_at, "Collection time", LedgerError)
     store.mkdir(parents=True, exist_ok=True)
     destination_dir = store / evidence_id
     try:
@@ -390,8 +489,12 @@ def record_custody_event(
 ) -> dict[str, Any]:
     validate_identifier(case_id, "case identifier")
     validate_identifier(evidence_id, "evidence identifier")
-    if not actor or not actor.strip():
-        raise LedgerError("Actor is required.")
+    actor = validate_text(actor, "actor", max_length=200)
+    note = validate_text(note, "custody note", max_length=4000, allow_empty=True)
+    from_actor = validate_text(from_actor, "previous custodian", max_length=200, allow_empty=True)
+    to_actor = validate_text(to_actor, "receiving custodian", max_length=200, allow_empty=True)
+    location = validate_text(location, "custody location", max_length=500, allow_empty=True)
+    purpose = validate_text(purpose, "custody purpose", max_length=1000, allow_empty=True)
     custody_action = custody_action.upper()
     if custody_action not in CUSTODY_ACTIONS:
         raise LedgerError(f"Unsupported custody action: {custody_action}.")
