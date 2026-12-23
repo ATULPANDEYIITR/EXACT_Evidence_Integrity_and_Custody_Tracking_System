@@ -101,6 +101,22 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(IntegrityError, "Event hash mismatch"):
             verify_ledger(self.ledger)
 
+
+    def test_custody_event_is_blocked_when_managed_evidence_is_tampered(self) -> None:
+        self._add_one()
+        stored = self.root / ".exact" / "evidence" / "E1" / self.source.name
+        stored.write_bytes(b"changed after registration")
+        with self.assertRaisesRegex(IntegrityError, "Evidence hash mismatch"):
+            record_custody_event(
+                self.ledger,
+                "E1",
+                case_id="C1",
+                actor="Officer A",
+                custody_action="ACCESS",
+                purpose="Examination",
+            )
+        self.assertEqual(len(read_events(self.ledger)), 1)
+
     def test_evidence_file_edit_is_detected(self) -> None:
         self._add_one()
         stored = self.root / ".exact" / "evidence" / "E1" / self.source.name
