@@ -481,7 +481,8 @@ def register_evidence(
         raise LedgerError(
             "Evidence store must be inside the ledger directory so storage paths remain portable."
         ) from exc
-    file_name = validate_text(source_path.name, "evidence file name", max_length=255)
+    validate_text(source_path.name, "evidence file name", max_length=255)
+    file_name = source_path.name
     if "/" in file_name or "\\" in file_name or file_name in {".", ".."}:
         raise LedgerError("Evidence file name must not contain path separators.")
     if collected_at is not None:
@@ -513,11 +514,8 @@ def register_evidence(
             os.fsync(target.fileno())
         os.replace(temporary_path, destination)
         temporary_path = None
-        relative_storage_path = validate_text(
-            destination.relative_to(base).as_posix(),
-            "evidence storage path",
-            max_length=1024,
-        )
+        relative_storage_path = destination.relative_to(base).as_posix()
+        validate_text(relative_storage_path, "evidence storage path", max_length=1024)
         if "\\" in relative_storage_path or ".." in PurePosixPath(relative_storage_path).parts:
             raise LedgerError("Evidence storage path contains an unsupported path component.")
         details = {
