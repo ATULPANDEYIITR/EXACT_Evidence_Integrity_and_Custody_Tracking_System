@@ -66,7 +66,7 @@ exact add ./sample-evidence.pdf --case CASE-2026-001 --actor "Officer A" --descr
 Record a transfer to another custodian, replacing `EVIDENCE_ID` with the identifier printed by the add command:
 
 ```bash
-exact record EVIDENCE_ID --case CASE-2026-001 --actor "Officer A" --action TRANSFER --to "Officer B" --location "Evidence room" --note "Sealed handover"
+exact record EVIDENCE_ID --case CASE-2026-001 --actor "Officer A" --action TRANSFER --from "Officer A" --to "Officer B" --location "Evidence room" --note "Sealed handover"
 ```
 
 List registered items:
@@ -102,7 +102,7 @@ A successful verification prints `VERIFIED` and the event and evidence counts. A
 | `exact --help` | Display command help. |
 | `exact --version` | Display the installed version. |
 
-`TRANSFER` requires `--to`. `--from`, `--location`, `--purpose`, and `--note` provide additional factual context. Evidence and case identifiers are limited to 1-64 letters, digits, dots, underscores, or hyphens and must begin with a letter or digit.
+`TRANSFER` requires both `--from` and `--to` so the outgoing and receiving custodians are explicit. `--location`, `--purpose`, and `--note` provide additional factual context. Evidence and case identifiers are limited to 1-64 letters, digits, dots, underscores, or hyphens and must begin with a letter or digit.
 
 ## Configuration
 
@@ -119,15 +119,16 @@ Or set `EXACT_LEDGER_PATH` in the process environment. See [`.env.example`](.env
 - `main.py`: command-line interface, argument validation, evidence storage, SHA-256 streaming, canonical event hashing, hash-chain validation, and evidence queries.
 - `.exact/ledger.jsonl`: append-only event stream. Each event stores its sequence, UTC timestamp, actor, action, case and evidence identifiers, details, previous hash, and event hash.
 - `.exact/evidence/`: copied evidence files, grouped by evidence identifier.
-- `tests/`: standard-library unit tests for registration, custody, chain tampering, file tampering, and invalid operations.
+- `tests/`: standard-library unit tests for registration, custody, chain tampering, file tampering, invalid operations, concurrent registration, and CLI workflows.
 - `pyproject.toml`: packaging metadata and optional lint dependency.
 - `.github/workflows/ci.yml`: test, lint, compile, and CLI checks across the supported Python matrix.
 
-Each event hash is `SHA256(canonical_json(event_without_event_hash))`. The next event includes the previous event hash. The first event links to 64 zeroes. Evidence is hashed in 1 MiB chunks, and the stored copy is re-hashed during verification.
+Ledger reads and writes share a lock file so readers receive a consistent snapshot while an append is in progress. Duplicate JSON object keys and non-finite JSON numbers are rejected. Each event hash is `SHA256(canonical_json(event_without_event_hash))`. The next event includes the previous event hash. The first event links to 64 zeroes. Evidence is hashed in 1 MiB chunks, and the stored copy is re-hashed during verification.
 
 ## Security and handling guidance
 
 - Keep the evidence store and ledger on access-controlled storage. Restrict write access and protect independent backups.
+- On POSIX systems, EXACT creates the ledger and evidence files with owner-only read/write permissions (`0600`) and evidence item directories with owner-only access (`0700`). Apply and verify appropriate NTFS ACLs on Windows; POSIX mode bits are not a substitute for Windows access-control review.
 - Do not store credentials, unnecessary personal data, or unrelated case material in event notes.
 - Treat the source file, managed copy, ledger, system clock, operator identity, and storage system as separate trust boundaries.
 - The application does not encrypt evidence at rest, authenticate operators, sign events, provide trusted timestamps, or prevent an administrator from rewriting the entire ledger and recomputing hashes.
@@ -147,7 +148,7 @@ python -m unittest discover -s tests -v
 exact --help
 ```
 
-The GitHub Actions workflow runs linting, compilation, unit tests, and CLI help checks on Python 3.11, 3.12, and 3.13.
+The GitHub Actions workflow runs linting, compilation, unit tests, and CLI help checks on Python 3.11, 3.12, 3.13, 3.14, and 3.15.
 
 ## Troubleshooting
 
