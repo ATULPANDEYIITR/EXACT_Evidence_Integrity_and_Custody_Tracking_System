@@ -76,6 +76,22 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(len(evidence_history(self.ledger, "EV-001")), 2)
         self.assertEqual(evidence_records(self.ledger)[0]["case_id"], "CASE-001")
 
+
+    def test_evidence_register_can_be_filtered_by_case(self) -> None:
+        self._add_one()
+        second_source = self.root / "other-case.txt"
+        second_source.write_text("other case", encoding="utf-8")
+        register_evidence(
+            self.ledger,
+            second_source,
+            case_id="C2",
+            actor="Officer B",
+            evidence_id="E2",
+        )
+        self.assertEqual(len(evidence_records(self.ledger)), 2)
+        self.assertEqual([row["evidence_id"] for row in evidence_records(self.ledger, case_id="C1")], ["E1"])
+        self.assertEqual(evidence_records(self.ledger, case_id="NO-MATCH"), [])
+
     def test_ledger_edit_is_detected(self) -> None:
         self._add_one()
         rows = self.ledger.read_text(encoding="utf-8").splitlines()
@@ -331,6 +347,9 @@ class LedgerTests(unittest.TestCase):
             "Receiver",
         )
         self.assertEqual(transfer.returncode, 0, transfer.stderr)
+        case_list = invoke("list", "--case", "CASE-CLI")
+        self.assertEqual(case_list.returncode, 0, case_list.stderr)
+        self.assertIn("CLI-EV-1", case_list.stdout)
         verify = invoke("verify")
         self.assertEqual(verify.returncode, 0, verify.stderr)
         self.assertIn("VERIFIED: 2 ledger events; 1 evidence files.", verify.stdout)
