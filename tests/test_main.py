@@ -190,7 +190,7 @@ class LedgerTests(unittest.TestCase):
             case_id="C-ROOT",
             actor="Officer",
             evidence_id="ROOT-EV",
-            evidence_store=self.root,
+            evidence_store=self.ledger.parent,
         )
         self.assertEqual(event["details"]["storage_path"], f"ROOT-EV/{self.source.name}")
         self.assertEqual(verify_ledger(self.ledger), {"events": 1, "evidence_items": 1})
