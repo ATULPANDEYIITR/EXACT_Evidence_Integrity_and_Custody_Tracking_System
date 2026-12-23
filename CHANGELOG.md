@@ -2,6 +2,18 @@
 
 All notable changes to EXACT are documented here.
 
+## [1.1.1] - 2026-12-23
+
+### Added
+- Reject verification when the ledger file is missing instead of reporting a successful empty ledger.
+- Regression coverage for missing ledgers and pre-existing directory permissions.
+
+### Changed
+- Apply restrictive POSIX permissions only to directories created by EXACT; preserve permissions on existing operator-provided directories.
+- Keep the evidence-store child directory private even when a custom evidence-store directory already exists.
+- Package and CLI version updated to 1.1.1.
+- Expanded verification suite to 28 unit tests.
+
 ## [1.1.0] - 2026-12-23
 
 ### Added
@@ -10,7 +22,7 @@ All notable changes to EXACT are documented here.
 - Restrictive permissions for newly created ledger/evidence directories and files on POSIX systems; existing operator-provided directories are left unchanged.
 - Transfer validation that requires both outgoing and receiving custodians for new events.
 - Case-filtered evidence register output through `exact list --case ID`.
-- Expanded 25-test suite for concurrent registration, CLI end-to-end execution, schema compatibility, duplicate JSON keys, unsafe filenames, exact filename preservation, tamper-blocked custody events, path containment, and storage permissions.
+- Expanded test suite for concurrent registration, CLI end-to-end execution, schema compatibility, duplicate JSON keys, unsafe filenames, exact filename preservation, tamper-blocked custody events, path containment, and storage permissions.
 - CI coverage for Python 3.11 through 3.15, superseded-run cancellation, manual dispatch, per-job timeouts, and a two-job parallelism limit.
 
 ### Changed
