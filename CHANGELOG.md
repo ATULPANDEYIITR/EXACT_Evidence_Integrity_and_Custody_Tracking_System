@@ -2,6 +2,19 @@
 
 All notable changes to EXACT are documented here.
 
+## [Unreleased]
+
+### Added
+- Schema version 2 for new events while retaining read and verification support for existing schema version 1 ledgers.
+- Consistent lock-protected read snapshots and strict rejection of duplicate JSON keys and non-finite JSON numbers.
+- Restrictive ledger and evidence permissions on POSIX systems, with documented Windows ACL guidance.
+- Transfer validation that requires both outgoing and receiving custodians for new events.
+- Expanded tests for concurrent registration, CLI end-to-end execution, schema compatibility, duplicate JSON keys, path containment, and storage permissions.
+- CI coverage for Python 3.14 and 3.15.
+
+### Changed
+- Hardened event validation for identifiers, timestamps, UUIDs, hashes, metadata types, file sizes, and storage paths.
+
 ## [1.0.0] - 2026-12-23
 
 ### Added
