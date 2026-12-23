@@ -16,9 +16,10 @@ import tempfile
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterator, Sequence
+from collections.abc import Iterator, Sequence
+from typing import Any
 
 __version__ = "1.0.0"
 
@@ -37,7 +38,7 @@ class IntegrityError(LedgerError):
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def canonical_json(value: dict[str, Any]) -> bytes:
@@ -156,7 +157,7 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
         ):
             raise IntegrityError(f"Invalid event identity, actor, or details at ledger line {line}.")
         try:
-            parsed_time = datetime.fromisoformat(str(event["timestamp"]).replace("Z", "+00:00"))
+            parsed_time = datetime.fromisoformat(str(event["timestamp"]))
         except ValueError as exc:
             raise IntegrityError(f"Invalid timestamp at ledger line {line}.") from exc
         if parsed_time.tzinfo is None:
@@ -313,7 +314,7 @@ def register_evidence(
         raise LedgerError("Evidence source must have a valid file name.")
     if collected_at is not None:
         try:
-            parsed_collection_time = datetime.fromisoformat(collected_at.replace("Z", "+00:00"))
+            parsed_collection_time = datetime.fromisoformat(collected_at)
         except ValueError as exc:
             raise LedgerError("Collection time must be a valid ISO 8601 timestamp.") from exc
         if parsed_collection_time.tzinfo is None:
