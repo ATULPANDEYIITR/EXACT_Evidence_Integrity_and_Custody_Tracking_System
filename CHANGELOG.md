@@ -12,7 +12,6 @@ All notable changes to EXACT are documented here.
 - Case-filtered evidence register output through `exact list --case ID`.
 - Expanded tests for concurrent registration, CLI end-to-end execution, schema compatibility, duplicate JSON keys, path containment, and storage permissions.
 - CI coverage for Python 3.14 and 3.15, superseded-run cancellation, manual dispatch, and per-job timeouts.
-- Case-specific filtering for the evidence register.
 
 ### Changed
 - Hardened event validation for identifiers, timestamps, UUIDs, hashes, metadata types, file sizes, and storage paths.
