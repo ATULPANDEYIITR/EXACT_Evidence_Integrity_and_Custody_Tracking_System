@@ -69,10 +69,16 @@ Record a transfer to another custodian, replacing `EVIDENCE_ID` with the identif
 exact record EVIDENCE_ID --case CASE-2026-001 --actor "Officer A" --action TRANSFER --from "Officer A" --to "Officer B" --location "Evidence room" --note "Sealed handover"
 ```
 
-List registered items:
+List registered items across all cases:
 
 ```bash
 exact list
+```
+
+Limit the register to one case:
+
+```bash
+exact list --case CASE-2026-001
 ```
 
 Show one item's full history:
@@ -96,7 +102,7 @@ A successful verification prints `VERIFIED` and the event and evidence counts. A
 | `exact init` | Create an empty ledger if it does not exist. |
 | `exact add FILE --case ID --actor NAME` | Copy and register a digital evidence file. |
 | `exact record ID --case ID --actor NAME --action ACTION` | Append a custody event. |
-| `exact list` | Print all registered evidence records as JSON. |
+| `exact list [--case ID]` | Print all registered evidence records, optionally filtered to one case. |
 | `exact show ID` | Print registration and custody events as JSON. |
 | `exact verify` | Verify the chain and every registered evidence copy. |
 | `exact --help` | Display command help. |
