@@ -123,7 +123,7 @@ Or set `EXACT_LEDGER_PATH` in the process environment. See [`.env.example`](.env
 - `pyproject.toml`: packaging metadata and optional lint dependency.
 - `.github/workflows/ci.yml`: test, lint, compile, and CLI checks across the supported Python matrix.
 
-Ledger reads and writes share a lock file so readers receive a consistent snapshot while an append is in progress. Duplicate JSON object keys and non-finite JSON numbers are rejected. Each event hash is `SHA256(canonical_json(event_without_event_hash))`. The next event includes the previous event hash. The first event links to 64 zeroes. Evidence is hashed in 1 MiB chunks, and the stored copy is re-hashed during verification.
+Ledger reads and writes share a lock file so readers receive a consistent snapshot while an append is in progress. Duplicate JSON object keys and non-finite JSON numbers are rejected. New events use ledger schema version 2. Existing schema version 1 ledgers remain readable, and a mixed ledger can contain both versions. New `TRANSFER` events require both outgoing and receiving custodian identities. Each event hash is `SHA256(canonical_json(event_without_event_hash))`. The next event includes the previous event hash. The first event links to 64 zeroes. Evidence is hashed in 1 MiB chunks, and the stored copy is re-hashed during verification.
 
 ## Security and handling guidance
 
