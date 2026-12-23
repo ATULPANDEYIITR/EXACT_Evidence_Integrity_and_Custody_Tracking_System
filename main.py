@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 SCHEMA_VERSION = 2
 
 GENESIS_HASH = "0" * 64
