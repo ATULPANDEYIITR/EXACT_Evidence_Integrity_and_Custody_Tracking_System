@@ -276,7 +276,7 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
             if registered[evidence_id]["case_id"] != case_id:
                 raise IntegrityError(f"Case identifier mismatch at ledger line {line}.")
             custody_action = details.get("custody_action")
-            if custody_action not in CUSTODY_ACTIONS:
+            if not isinstance(custody_action, str) or custody_action not in CUSTODY_ACTIONS:
                 raise IntegrityError(f"Invalid custody action at ledger line {line}.")
             try:
                 validate_text(details.get("note"), "custody note", max_length=4000, allow_empty=True)
@@ -495,7 +495,7 @@ def record_custody_event(
     to_actor = validate_text(to_actor, "receiving custodian", max_length=200, allow_empty=True)
     location = validate_text(location, "custody location", max_length=500, allow_empty=True)
     purpose = validate_text(purpose, "custody purpose", max_length=1000, allow_empty=True)
-    custody_action = custody_action.upper()
+    custody_action = validate_text(custody_action, "custody action", max_length=32).upper()
     if custody_action not in CUSTODY_ACTIONS:
         raise LedgerError(f"Unsupported custody action: {custody_action}.")
     if custody_action == "TRANSFER" and not to_actor.strip():
