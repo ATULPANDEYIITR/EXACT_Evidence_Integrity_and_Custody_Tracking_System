@@ -2,7 +2,7 @@
 
 ## Current status
 
-Core CLI, tests, packaging metadata, documentation, and CI configuration are committed to `main`. GitHub repository access permits reads and pushes. A `backup-before-agent` branch points to the pre-change default-branch commit.
+Core CLI, tests, packaging metadata, documentation, and CI configuration are committed to `main`. Final `main` HEAD is `537fd1dacfa0611a75e966f4bbc1d1fc2b8974b9`. GitHub Actions run [#1](https://github.com/ATULPANDEYIITR/EXACT_Evidence_Integrity_and_Custody_Tracking_System/actions/runs/51227645115) completed successfully on Python 3.11, 3.12, and 3.13. GitHub repository access permits reads and pushes. The `backup-before-agent` branch points to the pre-change default-branch commit.
 
 ## Completed
 
@@ -26,8 +26,7 @@ Core CLI, tests, packaging metadata, documentation, and CI configuration are com
 
 ## Pending / limitations
 
-- Run GitHub Actions after the workflow is committed; no CI result is claimed until a run exists.
-- Fresh clone and push testing cannot run in this execution environment because direct `github.com` network resolution is unavailable; repository writes were made with the connected GitHub access.
+- A local fresh clone and full README-guided smoke test could not be completed because direct `github.com` network resolution is unavailable in this execution environment. GitHub Actions did perform a clean checkout, package build/install, compilation, tests, and CLI-help verification on hosted runners.
 - No live deployment is applicable to this local CLI.
 - True tag `backup-before-agent` remains unavailable through the exposed connector actions; backup branch `backup-before-agent` was created instead.
-- Operational validation requires organization-specific legal, forensic, security, and records-management review.
+- Operational validation requires organization-specific legal, forensic, security, and records-management review; the application must not be treated as certified forensic or evidentiary infrastructure.
