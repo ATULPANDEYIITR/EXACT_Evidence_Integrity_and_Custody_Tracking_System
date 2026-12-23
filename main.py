@@ -57,6 +57,15 @@ def _event_hash(event: dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json(unsigned)).hexdigest()
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
 def validate_identifier(value: str, label: str) -> str:
     if not isinstance(value, str) or not _ID_PATTERN.fullmatch(value):
         raise LedgerError(
@@ -104,7 +113,12 @@ def _acquire_lock(lock_path: Path, timeout: float = 5.0) -> int:
     while True:
         try:
             descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            os.write(descriptor, f"pid={os.getpid()} time={utc_now()}\n".encode("ascii"))
+            try:
+                os.write(descriptor, f"pid={os.getpid()} time={utc_now()}\n".encode("ascii"))
+            except OSError:
+                os.close(descriptor)
+                lock_path.unlink(missing_ok=True)
+                raise
             return descriptor
         except FileExistsError:
             if time.monotonic() >= deadline:
@@ -138,6 +152,7 @@ def initialize_ledger(ledger_path: Path) -> bool:
                 raise LedgerError(f"Ledger path is not a regular file: {ledger_path}")
             return False
         with ledger_path.open("x", encoding="utf-8", newline="\n") as handle:
+            os.chmod(ledger_path, 0o600)
             handle.flush()
             os.fsync(handle.fileno())
         return True
@@ -154,7 +169,7 @@ def _read_events_unlocked(ledger_path: Path) -> list[dict[str, Any]]:
             if not raw_line.strip():
                 raise IntegrityError(f"Blank line in ledger at line {line_number}.")
             try:
-                event = json.loads(raw_line)
+                event = json.loads(raw_line, object_pairs_hook=_unique_json_object)
             except (json.JSONDecodeError, ValueError) as exc:
                 message = exc.msg if isinstance(exc, json.JSONDecodeError) else "non-standard JSON value"
                 raise IntegrityError(f"Invalid JSON at ledger line {line_number}: {message}.") from exc
@@ -286,8 +301,10 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
                 validate_text(details.get("purpose"), "custody purpose", max_length=1000, allow_empty=True)
             except LedgerError as exc:
                 raise IntegrityError(f"Invalid custody metadata at ledger line {line}: {exc}") from exc
-            if custody_action == "TRANSFER" and not recipient:
-                raise IntegrityError(f"Transfer at ledger line {line} has no receiving custodian.")
+            if custody_action == "TRANSFER" and (not recipient or not details["from_actor"].strip()):
+                raise IntegrityError(
+                    f"Transfer at ledger line {line} must name both the outgoing and receiving custodians."
+                )
         else:
             raise IntegrityError(f"Unknown event action at ledger line {line}: {action!r}.")
         previous_hash = computed_hash
@@ -382,6 +399,8 @@ def _append_event(
             handle.write(canonical_json(event).decode("utf-8") + "\n")
             handle.flush()
             os.fsync(handle.fileno())
+            os.chmod(ledger_path, 0o600)
+            os.fsync(handle.fileno())
         return event
 
 
@@ -418,11 +437,11 @@ def register_evidence(
         raise LedgerError("Evidence source must have a valid file name.")
     if collected_at is not None:
         _validate_timestamp(collected_at, "Collection time", LedgerError)
-    store.mkdir(parents=True, exist_ok=True)
+    store.mkdir(parents=True, exist_ok=True, mode=0o700)
     destination_dir = store / evidence_id
     try:
         # Exclusive directory creation reserves this identifier across processes.
-        destination_dir.mkdir(exist_ok=False)
+        destination_dir.mkdir(mode=0o700, exist_ok=False)
     except FileExistsError as exc:
         raise LedgerError(f"Evidence identifier is already reserved in storage: {evidence_id}.") from exc
     destination = destination_dir / file_name
@@ -498,8 +517,8 @@ def record_custody_event(
     custody_action = validate_text(custody_action, "custody action", max_length=32).upper()
     if custody_action not in CUSTODY_ACTIONS:
         raise LedgerError(f"Unsupported custody action: {custody_action}.")
-    if custody_action == "TRANSFER" and not to_actor.strip():
-        raise LedgerError("A transfer event requires --to.")
+    if custody_action == "TRANSFER" and (not from_actor or not to_actor):
+        raise LedgerError("A transfer event requires both --from and --to.")
     details = {
         "custody_action": custody_action,
         "note": note.strip(),
