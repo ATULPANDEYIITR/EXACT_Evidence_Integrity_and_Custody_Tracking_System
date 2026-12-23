@@ -330,6 +330,44 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(IntegrityError, "duplicate JSON key"):
             read_events(self.ledger)
 
+
+    def test_verify_requires_an_existing_ledger(self) -> None:
+        missing = self.root / "not-created" / "ledger.jsonl"
+        with self.assertRaisesRegex(LedgerError, "Run 'exact init' first"):
+            verify_ledger(missing)
+
+    def test_existing_parent_directory_permissions_are_not_changed(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("POSIX permission bits are not available on Windows.")
+        import stat
+
+        shared = self.root / "pre-existing-shared-folder"
+        shared.mkdir()
+        shared.chmod(0o755)
+        initialize_ledger(shared / "ledger.jsonl")
+        self.assertEqual(stat.S_IMODE(shared.stat().st_mode), 0o755)
+
+    def test_existing_custom_evidence_store_permissions_are_not_changed(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("POSIX permission bits are not available on Windows.")
+        import stat
+
+        custom_store = self.ledger.parent / "shared-store"
+        custom_store.mkdir()
+        custom_store.chmod(0o755)
+        register_evidence(
+            self.ledger,
+            self.source,
+            case_id="C-SHARED",
+            actor="Officer",
+            evidence_id="SHARED-EV",
+            evidence_store=custom_store,
+        )
+        self.assertEqual(stat.S_IMODE(custom_store.stat().st_mode), 0o755)
+        item_dir = custom_store / "SHARED-EV"
+        self.assertEqual(stat.S_IMODE(item_dir.stat().st_mode), 0o700)
+        self.assertEqual(verify_ledger(self.ledger), {"events": 1, "evidence_items": 1})
+
     def test_ledger_and_evidence_permissions_are_restrictive_on_posix(self) -> None:
         if sys.platform == "win32":
             self.skipTest("POSIX permission bits are not available on Windows.")
