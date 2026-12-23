@@ -586,11 +586,16 @@ def record_custody_event(
     )
 
 
-def evidence_records(ledger_path: Path) -> list[dict[str, Any]]:
+def evidence_records(ledger_path: Path, *, case_id: str | None = None) -> list[dict[str, Any]]:
+    """Return registered evidence, optionally limited to one case."""
+    if case_id is not None:
+        validate_identifier(case_id, "case identifier")
     events = read_events(ledger_path)
     registered = _validate_event_chain(events)
     records = []
     for evidence_id, event in registered.items():
+        if case_id is not None and event["case_id"] != case_id:
+            continue
         records.append({
             "evidence_id": evidence_id,
             "case_id": event["case_id"],
@@ -648,7 +653,8 @@ def _parser() -> argparse.ArgumentParser:
     record.add_argument("--purpose", default="", help="Purpose of access or handling.")
     record.add_argument("--note", default="", help="Additional factual note.")
 
-    commands.add_parser("list", help="List registered evidence records.")
+    listing = commands.add_parser("list", help="List registered evidence records.")
+    listing.add_argument("--case", dest="case_id", help="Show evidence registered to one case only.")
     show = commands.add_parser("show", help="Show the registration and custody history for evidence.")
     show.add_argument("evidence_id", help="Registered evidence identifier.")
     commands.add_parser("verify", help="Verify the full hash chain and stored evidence files.")
@@ -695,7 +701,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"Recorded {event['details']['custody_action']} for {event['evidence_id']} (sequence {event['sequence']}).")
         print(f"Event hash: {event['event_hash']}")
     elif args.command == "list":
-        _print_json(evidence_records(ledger))
+        _print_json(evidence_records(ledger, case_id=args.case_id))
     elif args.command == "show":
         _print_json(evidence_history(ledger, args.evidence_id))
     elif args.command == "verify":
