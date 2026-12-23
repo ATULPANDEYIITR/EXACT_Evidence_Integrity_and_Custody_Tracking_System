@@ -56,6 +56,7 @@ class LedgerTests(unittest.TestCase):
             evidence_id="EV-001",
             description="Test item",
         )
+        self.assertEqual(registered["schema_version"], 2)
         self.assertEqual(
             registered["details"]["sha256"],
             hashlib.sha256(self.source.read_bytes()).hexdigest(),
@@ -161,6 +162,38 @@ class LedgerTests(unittest.TestCase):
         self._add_one()
         with self.assertRaisesRegex(LedgerError, "already reserved"):
             register_evidence(self.ledger, self.source, case_id="C1", actor="A", evidence_id="E1")
+
+
+    def test_legacy_v1_transfer_without_outgoing_custodian_remains_readable(self) -> None:
+        self._add_one()
+        record_custody_event(
+            self.ledger,
+            "E1",
+            case_id="C1",
+            actor="A",
+            custody_action="TRANSFER",
+            from_actor="Outgoing",
+            to_actor="Incoming",
+        )
+
+        def make_legacy(event) -> None:
+            event["schema_version"] = 1
+            event["details"]["from_actor"] = ""
+
+        self._rewrite_event(1, make_legacy)
+        self.assertEqual(verify_ledger(self.ledger), {"events": 2, "evidence_items": 1})
+
+    def test_evidence_store_can_be_ledger_parent_directory(self) -> None:
+        event = register_evidence(
+            self.ledger,
+            self.source,
+            case_id="C-ROOT",
+            actor="Officer",
+            evidence_id="ROOT-EV",
+            evidence_store=self.root,
+        )
+        self.assertEqual(event["details"]["storage_path"], f"ROOT-EV/{self.source.name}")
+        self.assertEqual(verify_ledger(self.ledger), {"events": 1, "evidence_items": 1})
 
     def test_empty_evidence_file_is_supported(self) -> None:
         empty_file = self.root / "empty.bin"
