@@ -199,7 +199,7 @@ class LedgerTests(unittest.TestCase):
         source_files = []
         for index in range(8):
             path = self.root / f"sample-{index}.bin"
-            path.write_bytes(f"payload-{index}".encode("utf-8"))
+            path.write_bytes(f"payload-{index}".encode())
             source_files.append(path)
 
         def register(index: int):
