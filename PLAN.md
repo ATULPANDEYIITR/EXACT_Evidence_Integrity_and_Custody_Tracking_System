@@ -10,8 +10,10 @@
 - [x] Verify event order, links, event hashes, evidence hashes, and file sizes.
 - [x] Reject unknown evidence references, case mismatches, duplicate identifiers, and unsafe storage paths.
 - [x] Provide list and history views with actionable error messages.
-- [x] Add automated tests for expected behavior and tampering.
-- [x] Add CI for supported Python versions.
+- [x] Add automated tests for expected behavior, tampering, concurrent registrations, CLI workflows, and legacy ledger compatibility.
+- [x] Add strict JSON parsing, schema-versioned validation, and consistent lock-protected read snapshots.
+- [x] Apply restrictive ledger/evidence permissions where supported by the operating system.
+- [x] Add CI for Python 3.11 through 3.15.
 - [x] Document installation, operations, configuration, architecture, security boundaries, and troubleshooting.
 - [ ] Run a fresh clone, installation, test suite, and CLI smoke test in an environment with GitHub network access.
 - [ ] Validate the workflow with the organization's forensic, security, legal, and records-management stakeholders before any operational deployment.
@@ -19,7 +21,7 @@
 ## Milestones
 
 1. **M1 - Core ledger:** standard-library CLI, evidence copy, SHA-256 metadata, append-only custody events, and hash-chain verification.
-2. **M2 - Safety and tests:** validation, path containment, serialization, tamper detection, and automated unit tests.
+2. **M2 - Safety and tests:** strict JSON parsing, schema-versioned validation, path containment, permissions, consistent snapshots, concurrency tests, tamper detection, and automated unit tests.
 3. **M3 - Delivery:** packaging metadata, multi-version CI, documentation, and changelog.
 4. **M4 - Operational readiness:** independent storage controls, identity and signing, trusted timestamps, retention, authorization, and formal validation. M4 is intentionally outside the current local CLI scope and must not be inferred from M1-M3 completion.
 
