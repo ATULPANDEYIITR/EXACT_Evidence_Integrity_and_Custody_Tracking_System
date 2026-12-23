@@ -335,6 +335,7 @@ class LedgerTests(unittest.TestCase):
             self.skipTest("POSIX permission bits are not available on Windows.")
         import stat
 
+        self.assertEqual(stat.S_IMODE(self.ledger.parent.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE(self.ledger.stat().st_mode), 0o600)
         self._add_one()
         evidence_dir = self.root / ".exact" / "evidence" / "E1"
