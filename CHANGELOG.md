@@ -7,7 +7,7 @@ All notable changes to EXACT are documented here.
 ### Added
 - Schema version 2 for new events while retaining read and verification support for existing schema version 1 ledgers.
 - Consistent lock-protected read snapshots and strict rejection of duplicate JSON keys and non-finite JSON numbers.
-- Restrictive ledger parent, evidence store, and evidence item directory permissions on POSIX systems, with documented Windows ACL guidance.
+- Restrictive permissions for newly created ledger/evidence directories and files on POSIX systems; existing operator-provided directories are left unchanged.
 - Transfer validation that requires both outgoing and receiving custodians for new events.
 - Case-filtered evidence register output through `exact list --case ID`.
 - Expanded 25-test suite for concurrent registration, CLI end-to-end execution, schema compatibility, duplicate JSON keys, unsafe filenames, exact filename preservation, tamper-blocked custody events, path containment, and storage permissions.
