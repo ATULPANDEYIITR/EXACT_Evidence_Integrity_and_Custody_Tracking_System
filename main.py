@@ -326,7 +326,7 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
             if not isinstance(custody_action, str) or custody_action not in CUSTODY_ACTIONS:
                 raise IntegrityError(f"Invalid custody action at ledger line {line}.")
             try:
-                note = _validate_event_text(
+                _validate_event_text(
                     details.get("note"), "custody note", max_length=4000,
                     allow_empty=True, legacy_schema=legacy_schema
                 )
@@ -338,11 +338,11 @@ def _validate_event_chain(events: list[dict[str, Any]]) -> dict[str, dict[str, A
                     details.get("to_actor"), "receiving custodian", max_length=200,
                     allow_empty=True, legacy_schema=legacy_schema
                 )
-                location = _validate_event_text(
+                _validate_event_text(
                     details.get("location"), "custody location", max_length=500,
                     allow_empty=True, legacy_schema=legacy_schema
                 )
-                purpose = _validate_event_text(
+                _validate_event_text(
                     details.get("purpose"), "custody purpose", max_length=1000,
                     allow_empty=True, legacy_schema=legacy_schema
                 )
