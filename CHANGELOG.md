@@ -11,7 +11,7 @@ All notable changes to EXACT are documented here.
 - Transfer validation that requires both outgoing and receiving custodians for new events.
 - Case-filtered evidence register output through `exact list --case ID`.
 - Expanded 25-test suite for concurrent registration, CLI end-to-end execution, schema compatibility, duplicate JSON keys, unsafe filenames, exact filename preservation, tamper-blocked custody events, path containment, and storage permissions.
-- CI coverage for Python 3.14 and 3.15, superseded-run cancellation, manual dispatch, and per-job timeouts.
+- CI coverage for Python 3.11 through 3.15, superseded-run cancellation, manual dispatch, per-job timeouts, and a two-job parallelism limit.
 
 ### Changed
 - Hardened event validation for identifiers, timestamps, UUIDs, hashes, metadata types, file sizes, and storage paths.
