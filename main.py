@@ -647,7 +647,7 @@ def _parser() -> argparse.ArgumentParser:
     record.add_argument("--case", required=True, dest="case_id", help="Case identifier associated with the evidence.")
     record.add_argument("--actor", required=True, help="Person performing this action.")
     record.add_argument("--action", required=True, choices=sorted(CUSTODY_ACTIONS), help="Custody action.")
-    record.add_argument("--from", dest="from_actor", default="", help="Previous custodian for a transfer.")
+    record.add_argument("--from", dest="from_actor", default="", help="Outgoing custodian; required for TRANSFER.")
     record.add_argument("--to", dest="to_actor", default="", help="Receiving custodian; required for TRANSFER.")
     record.add_argument("--location", default="", help="Location associated with the event.")
     record.add_argument("--purpose", default="", help="Purpose of access or handling.")
